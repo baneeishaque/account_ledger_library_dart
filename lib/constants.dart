@@ -1,5 +1,8 @@
 import "package:os_detect/os_detect.dart" as platform;
 
+const String accountLedgerServerApiAddress =
+    "https://account-ledger-server-php.onrender.com/http_API/";
+
 String accountLedgerCliExecutable = platform.isWindows
     ? r"C:\Programs\Account-Ledger-Cli\bin\Account-Ledger-Cli.bat"
     : (platform.isMacOS

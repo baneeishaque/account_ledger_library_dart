@@ -1,13 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:account_ledger_library/common_utils/mysql_utils.dart';
+import 'package:account_ledger_library/models/account_denominations_model.dart';
 import 'package:account_ledger_library/models/get_accounts_from_server_response_model.dart';
+import 'package:dotenv/dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:integer/integer.dart';
 import 'package:tuple/tuple.dart';
 
 import 'common_utils/common_utils.dart';
 import 'common_utils/date_time_utils.dart';
+import 'constants.dart';
 import 'models/account_ledger_api_result_message_model.dart';
 import 'models/accounts_url_with_execution_status_model.dart';
 import 'models/accounts_with_execution_status_model.dart';
@@ -62,6 +66,168 @@ Future<AccountsWithExecutionStatusModel> runAccountLedgerGetAccountsOperation({
           'HTTP Status Code => ${getAccountsFromServerHttpResponse.statusCode}',
     );
   }
+}
+
+Future<AccountDenominationsWithExecutionStatusModel>
+    runAccountLedgerCurrentDenominationsOperation({
+  u32? userId,
+  u32? accountId,
+  void Function() actionsBeforeExecution = dummyFunction,
+}) async {
+  final DotEnv env = DotEnv(includePlatformEnvironment: true)..load();
+
+  final int? resolvedUserId = _resolvePositiveIdentifier(
+    userId?.value,
+    env['USER_ID'],
+  );
+  final int? resolvedAccountId = _resolvePositiveIdentifier(
+    accountId?.value,
+    env['WALLET_ACCOUNT_ID'],
+  );
+
+  if (resolvedUserId == null) {
+    return AccountDenominationsWithExecutionStatusModel(
+      isOK: false,
+      error: 'Invalid or missing user_id',
+    );
+  }
+
+  if (resolvedAccountId == null) {
+    return AccountDenominationsWithExecutionStatusModel(
+      isOK: false,
+      error: 'Invalid or missing account_id',
+    );
+  }
+
+  final Uri uri = Uri.parse(
+    '${accountLedgerServerApiAddress}select_Account_Denominations_v2.php',
+  ).replace(
+    queryParameters: <String, String>{
+      'user_id': resolvedUserId.toString(),
+      'account_id': resolvedAccountId.toString(),
+    },
+  );
+
+  actionsBeforeExecution();
+
+  try {
+    final http.Response response = await http
+        .get(uri)
+        .timeout(const Duration(seconds: 30));
+
+    if (response.statusCode != 200) {
+      return AccountDenominationsWithExecutionStatusModel(
+        isOK: false,
+        error: 'HTTP Status Code => ${response.statusCode}',
+      );
+    }
+
+    final dynamic decoded = jsonDecode(response.body);
+
+    if (decoded is! Map<String, dynamic>) {
+      return AccountDenominationsWithExecutionStatusModel(
+        isOK: false,
+        error: 'Malformed API response',
+      );
+    }
+
+    final AccountDenominationsModel model =
+        AccountDenominationsModel.fromJson(decoded);
+
+    if (model.status != 0) {
+      return AccountDenominationsWithExecutionStatusModel(
+        isOK: false,
+        error: model.error ?? 'Unknown API error',
+      );
+    }
+
+    if (!_hasRequiredSuccessFields(model)) {
+      return AccountDenominationsWithExecutionStatusModel(
+        isOK: false,
+        error: 'Malformed API response',
+      );
+    }
+
+    return AccountDenominationsWithExecutionStatusModel(
+      isOK: true,
+      data: model,
+    );
+  } on TimeoutException {
+    return AccountDenominationsWithExecutionStatusModel(
+      isOK: false,
+      error: 'Request timed out',
+    );
+  } on FormatException {
+    return AccountDenominationsWithExecutionStatusModel(
+      isOK: false,
+      error: 'Malformed API response',
+    );
+  } on Exception {
+    return AccountDenominationsWithExecutionStatusModel(
+      isOK: false,
+      error: 'Unable to retrieve account denominations',
+    );
+  }
+}
+
+Future<AccountDenominationsWithExecutionStatusModel>
+    runAccountLedgerCurrentDenominationsOperationWithIntIds({
+  int? userId,
+  int? accountId,
+  void Function() actionsBeforeExecution = dummyFunction,
+}) {
+  u32? toU32(int? value) => value != null && value > 0 ? u32(value) : null;
+
+  return runAccountLedgerCurrentDenominationsOperation(
+    userId: toU32(userId),
+    accountId: toU32(accountId),
+    actionsBeforeExecution: actionsBeforeExecution,
+  );
+}
+
+int? _resolvePositiveIdentifier(int? explicitValue, String? environmentValue) {
+  if (explicitValue != null) {
+    return explicitValue > 0 ? explicitValue : null;
+  }
+
+  if (environmentValue == null || environmentValue.isEmpty) {
+    return null;
+  }
+
+  final int? parsedValue = int.tryParse(environmentValue);
+  return parsedValue != null && parsedValue > 0 ? parsedValue : null;
+}
+
+bool _hasRequiredSuccessFields(AccountDenominationsModel model) {
+  final DenominationCountsModel? counts = model.counts;
+
+  if (counts == null ||
+      model.accountId == null ||
+      model.totalPaise == null ||
+      model.transactionCount == null ||
+      model.classifiedTransactionCount == null ||
+      model.unclassifiedTransactionCount == null ||
+      model.partialDenominationTransactionCount == null ||
+      model.unclassifiedNetPaise == null ||
+      model.ledgerNetPaise == null) {
+    return false;
+  }
+
+  return counts.notes500 != null &&
+      counts.notes200 != null &&
+      counts.notes100 != null &&
+      counts.notes50 != null &&
+      counts.notes20 != null &&
+      counts.notes10 != null &&
+      counts.notes5 != null &&
+      counts.notes2 != null &&
+      counts.notes1 != null &&
+      counts.coins20 != null &&
+      counts.coins10 != null &&
+      counts.coins5 != null &&
+      counts.coins2 != null &&
+      counts.coins1 != null &&
+      counts.coins05 != null;
 }
 
 Tuple3<bool, AccountsUrlWithExecutionStatusModel?, String?>
